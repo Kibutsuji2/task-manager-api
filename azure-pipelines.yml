@@ -1,0 +1,51 @@
+trigger:
+  branches:
+    include:
+      - azure-devops
+
+pool:
+  vmImage: ubuntu-latest
+
+variables:
+  containerRegistry: geoffroyacr6603.azurecr.io
+  imageRepository: task-manager-api
+  dockerRegistryServiceConnection: acr-connection
+  k8sServiceConnection: aks-connection
+  tag: $(Build.BuildId)
+
+stages:
+  - stage: Build
+    displayName: Construire et pousser l'image
+    jobs:
+      - job: BuildPush
+        steps:
+          - task: Docker@2
+            displayName: Build et push vers ACR
+            inputs:
+              command: buildAndPush
+              repository: $(imageRepository)
+              dockerfile: Dockerfile
+              containerRegistry: $(dockerRegistryServiceConnection)
+              tags: |
+                $(tag)
+                latest
+
+  - stage: Deploy
+    displayName: Deployer sur AKS
+    dependsOn: Build
+    jobs:
+      - job: Deploy
+        steps:
+          - checkout: self
+          - task: KubernetesManifest@1
+            displayName: Deployer les manifests
+            inputs:
+              action: deploy
+              connectionType: kubernetesServiceConnection
+              kubernetesServiceConnection: $(k8sServiceConnection)
+              namespace: default
+              manifests: |
+                k8s/mongo.yaml
+                k8s/deployment.yaml
+                k8s/service.yaml
+              containers: $(containerRegistry)/$(imageRepository):$(tag)
